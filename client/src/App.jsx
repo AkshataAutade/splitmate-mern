@@ -113,11 +113,39 @@ function App() {
     }
   };
 
-  const sendWhatsAppReminder = (debtor, creditor, amountOwed, expenseTitle) => {
-    const message = `Hi ${debtor}, reminder from SplitMate: You owe Rs.${amountOwed} to ${creditor} for "${expenseTitle}". Please settle when free!`;
-    const url = 'https://wa.me' + encodeURIComponent(message);
-    window.open(url, '_blank');
+     const buildReminderText = (debtor, creditor, amountOwed, expenseTitle) => {
+    return (
+      'Hi ' +
+      debtor +
+      ', gentle reminder from SplitMate: You owe Rs.' +
+      amountOwed +
+      ' to ' +
+      creditor +
+      ' for "' +
+      expenseTitle +
+      '". Please settle when free!'
+    );
   };
+
+    const getWhatsAppUrl = (debtor, creditor, amountOwed, expenseTitle) => {
+    const params = new URLSearchParams();
+    params.set('text', buildReminderText(debtor, creditor, amountOwed, expenseTitle));
+    return 'https://whatsapp.com?' + params.toString();
+  };
+
+  const handleCopyReminder = async (key, debtor, creditor, amountOwed, expenseTitle) => {
+    const text = buildReminderText(debtor, creditor, amountOwed, expenseTitle);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey(''), 2500);
+    } catch (err) {
+      window.prompt('Copy this reminder message:', text);
+    }
+  };
+
+
+
 
   const pendingDues = [];
   expenses.forEach((exp) => {
@@ -324,30 +352,26 @@ function App() {
                 <div style={{ fontSize: '0.82rem', color: '#4b5563' }}>
                   Net amount after canceling mutual bills
                 </div>
-                <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
-                  <button
+                                <div style={{ display: 'flex', gap: '8px', marginTop: '4px', flexWrap: 'wrap' }}>
+                  <a
+                    href={getWhatsAppUrl(s.from, s.to, s.amount, 'Net SplitMate Settlement')}
+                    target="_blank"
+                    rel="noreferrer"
                     className="btn btn-whatsapp"
-                    onClick={() =>
-                      sendWhatsAppReminder(s.from, s.to, s.amount, 'Net SplitMate Settlement')
-                    }
+                    style={{ textDecoration: 'none', display: 'inline-block' }}
                   >
                     Remind Net on WhatsApp
-                  </button>
-                  <button
-                    className="btn btn-paid"
-                    onClick={() => handleSettlePair(s.from, s.to)}
-                  >
-                    Confirm & Settle Net
-                  </button>
-                  {paidBy === s.from && (
+                  </a>
+                  {activeViewer === s.to && (
                     <button
                       className="btn btn-paid"
-                      onClick={() => handleSettleAll()}
+                      onClick={() => handleSettlePair(s.from, s.to)}
                     >
-                      Confirm All Net Settled
+                      Confirm & Settle Net
                     </button>
                   )}
                 </div>
+
               </div>
             ))}
           </div>
@@ -391,58 +415,74 @@ function App() {
         )}
       </div>
 
-      <div className="card">
+            <div className="card">
         <h2>4. Expense History</h2>
         {loading ? (
           <p>Loading expenses...</p>
         ) : expenses.length === 0 ? (
           <p style={{ color: '#6b7280' }}>No expenses logged yet. Add one above!</p>
         ) : (
-          expenses.map((exp) => (
-            <div key={exp._id} className="expense-card">
-              <div className="expense-header">
-                <div>
-                  <strong>{exp.title}</strong>
-                  <span className="badge">{exp.category}</span>
-                  <div style={{ fontSize: '0.88rem', color: '#4b5563', marginTop: '4px' }}>
-                    Total: <strong>Rs.{exp.amount}</strong> • Paid by <strong>{exp.paidBy}</strong> •
-                    Split among {exp.splits.length} {exp.splits.length === 1 ? 'person' : 'people'}
-                  </div>
-                </div>
-                <button
-                  className="btn btn-delete"
-                  onClick={() => handleDeleteExpense(exp._id)}
-                >
-                  Delete
-                </button>
-              </div>
+          expenses.map((exp) => {
+            const excludedMembers = roommates.filter(
+              (r) => !exp.splits.some((s) => s.member === r)
+            );
 
-              {exp.splits.map((s) => (
-                <div key={s._id || s.member} className="split-row">
+            return (
+              <div key={exp._id} className="expense-card">
+                <div className="expense-header">
                   <div>
-                    {s.member}: <strong>Rs.{s.shareAmount}</strong>
-                  </div>
-                  {s.isPaid ? (
-                    <div className="status-paid">Paid</div>
-                  ) : (
-                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                      <div className="status-pending">Pending</div>
-                      {paidBy === s.member && (
-                        <button
-                          className="btn btn-paid"
-                          onClick={() => handleMarkPaid(exp._id, s.member)}
-                        >
-                          Settle
-                        </button>
-                      )}
+                    <strong>{exp.title}</strong>
+                    <span className="badge">{exp.category}</span>
+                    <div style={{ fontSize: '0.88rem', color: '#4b5563', marginTop: '4px' }}>
+                      Total: <strong>Rs.{exp.amount}</strong> • Paid by <strong>{exp.paidBy}</strong> •
+                      Split among {exp.splits.length} {exp.splits.length === 1 ? 'person' : 'people'}
                     </div>
-                  )}
+                    {excludedMembers.length > 0 && (
+                      <div style={{ fontSize: '0.82rem', color: '#dc2626', marginTop: '2px' }}>
+                        Opted out: {excludedMembers.join(', ')}
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    className="btn btn-delete"
+                    onClick={() => handleDeleteExpense(exp._id)}
+                  >
+                    Delete
+                  </button>
                 </div>
-              ))}
-            </div>
-          ))
+
+                {exp.splits.map((s) => (
+                  <div key={s._id || s.member} className="split-row">
+                    <div>
+                      {s.member}: <strong>Rs.{s.shareAmount}</strong>
+                    </div>
+                    {s.isPaid ? (
+                      <div className="status-paid">Paid</div>
+                    ) : (
+                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                        <div className="status-pending">Pending</div>
+                        {activeViewer === exp.paidBy ? (
+                          <button
+                            className="btn btn-paid"
+                            onClick={() => handleMarkPaid(exp._id, s.member)}
+                          >
+                            Confirm Paid
+                          </button>
+                        ) : (
+                          <span style={{ fontSize: '0.78rem', color: '#6b7280' }}>
+                            Awaiting {exp.paidBy}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            );
+          })
         )}
       </div>
+
     </div>
   );
 }
